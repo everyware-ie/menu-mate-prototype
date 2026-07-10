@@ -1,0 +1,1333 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>오늘 뭐 먹지? — AI 음식 추천 프로토타입 v2 (호감도 · 리뷰루프)</title>
+<style>
+  :root{
+    --primary:#FA0050;
+    --primary-dark:#C40040;
+    --primary-soft:#FFE5EC;
+    --bg-soft:#FFF3F6;
+    --gray-line:#EEEEEE;
+    --gray-text:#8B8B8F;
+    --text:#191919;
+    --gold:#F5A623;
+    --radius-lg:22px;
+    --radius-md:16px;
+    --radius-sm:10px;
+    --font: 'Apple SD Gothic Neo','Pretendard','Malgun Gothic',-apple-system,BlinkMacSystemFont,sans-serif;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html,body{
+    background:#EDEDED;
+    font-family:var(--font);
+    color:var(--text);
+    -webkit-font-smoothing:antialiased;
+    display:flex; align-items:flex-start; justify-content:center;
+    min-height:100vh;
+    padding:28px 12px;
+  }
+  .device{
+    width:390px;
+    max-width:100%;
+    background:#000;
+    border-radius:44px;
+    padding:12px;
+    box-shadow:0 24px 60px rgba(0,0,0,0.35), 0 4px 12px rgba(0,0,0,0.2);
+  }
+  .screen{
+    background:#fff;
+    border-radius:34px;
+    overflow:hidden;
+    height:820px;
+    display:flex;
+    flex-direction:column;
+    position:relative;
+  }
+  .statusbar{
+    height:47px;
+    flex:0 0 auto;
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    padding:0 26px;
+    font-size:15px;
+    font-weight:600;
+    background:#fff;
+  }
+  .statusbar .icons{display:flex; gap:5px; align-items:center;}
+  .notch{
+    position:absolute; top:12px; left:50%; transform:translateX(-50%);
+    width:120px; height:26px; background:#000; border-radius:20px; z-index:5;
+  }
+  .app{
+    flex:1;
+    overflow-y:auto;
+    display:flex;
+    flex-direction:column;
+    background:#fff;
+    scrollbar-width:none;
+  }
+  .app::-webkit-scrollbar{display:none;}
+  .home-indicator{
+    flex:0 0 auto;
+    display:flex; justify-content:center; padding:8px 0 6px;
+  }
+  .home-indicator span{
+    width:134px; height:5px; background:#000; border-radius:3px; opacity:.85;
+  }
+
+  /* ---- shared components ---- */
+  .topbar{
+    display:flex; align-items:center; gap:10px;
+    padding:14px 18px 12px;
+    border-bottom:1px solid var(--gray-line);
+    flex:0 0 auto;
+    position:sticky; top:0; background:#fff; z-index:4;
+  }
+  .topbar .icon-btn{
+    width:34px; height:34px; border-radius:50%;
+    display:flex; align-items:center; justify-content:center;
+    background:var(--gray-line); border:none; cursor:pointer; font-size:16px;
+    flex:0 0 auto;
+  }
+  .topbar .title{ font-size:17px; font-weight:700; flex:1; }
+  .topbar .sub-action{
+    font-size:13px; color:var(--gray-text); font-weight:600; cursor:pointer; white-space:nowrap;
+  }
+  .brand-row{
+    display:flex; align-items:center; gap:6px; padding:16px 20px 0;
+  }
+  .brand-row .logo{ font-size:20px; font-weight:800; color:var(--primary); letter-spacing:-0.5px;}
+  .brand-row .badge{
+    font-size:10px; font-weight:700; color:var(--primary);
+    background:var(--primary-soft); padding:3px 8px; border-radius:20px;
+  }
+  .content{ padding:20px; flex:1; }
+  .btn-primary{
+    width:100%; padding:16px; background:var(--primary); color:#fff; border:none;
+    border-radius:14px; font-size:16px; font-weight:700; cursor:pointer;
+    box-shadow:0 8px 20px rgba(250,0,80,0.28);
+  }
+  .btn-primary:active{ transform:scale(0.985); }
+  .btn-secondary{
+    width:100%; padding:15px; background:#fff; color:var(--text); border:1.5px solid var(--gray-line);
+    border-radius:14px; font-size:15px; font-weight:700; cursor:pointer;
+  }
+  .btn-ghost{
+    width:100%; padding:13px; background:var(--bg-soft); color:var(--primary-dark); border:none;
+    border-radius:14px; font-size:14px; font-weight:700; cursor:pointer;
+  }
+  .pill-row{ display:flex; flex-wrap:wrap; gap:8px; }
+  .pill{
+    padding:9px 14px; border-radius:20px; background:#fff; border:1.4px solid var(--gray-line);
+    font-size:13.5px; font-weight:600; color:var(--text); cursor:pointer; line-height:1.2;
+  }
+  .pill:active{ background:var(--bg-soft); border-color:var(--primary-soft); }
+  .tag{
+    font-size:11.5px; font-weight:700; color:var(--primary-dark); background:var(--primary-soft);
+    padding:4px 9px; border-radius:8px;
+  }
+
+  /* ---- affinity HUD ---- */
+  .affinity-hud{
+    margin:16px 20px 0; border-radius:var(--radius-md); padding:15px 16px;
+    background:linear-gradient(135deg,#FFF0F4,#FFE0EA);
+    border:1px solid #FFD3E0; cursor:pointer;
+  }
+  .affinity-top{ display:flex; align-items:center; justify-content:space-between; }
+  .affinity-stage{ display:flex; align-items:center; gap:8px; }
+  .affinity-stage .em{ font-size:22px; }
+  .affinity-stage .nm{ font-size:15px; font-weight:800; color:#4a2632; }
+  .affinity-stage .sub{ font-size:11px; color:#a06b7a; }
+  .affinity-days{ font-size:11.5px; font-weight:700; color:var(--primary-dark); background:#fff; padding:4px 9px; border-radius:20px; }
+  .affinity-barwrap{ margin-top:11px; height:9px; border-radius:6px; background:#fff; overflow:hidden; }
+  .affinity-bar{ height:100%; border-radius:6px; background:linear-gradient(90deg,var(--primary),#FF7AA0); transition:width .5s ease; }
+  .affinity-meta{ display:flex; justify-content:space-between; margin-top:6px; font-size:10.5px; color:#a06b7a; font-weight:600; }
+
+  .affinity-chip{
+    display:inline-flex; align-items:center; gap:5px; font-size:11px; font-weight:800;
+    color:var(--primary-dark); background:var(--primary-soft); padding:5px 10px; border-radius:20px;
+    border:1px solid #FFD3E0; cursor:pointer;
+  }
+
+  .review-banner{
+    margin:14px 20px 0; border-radius:var(--radius-md); padding:14px 15px;
+    background:#191919; color:#fff; display:flex; align-items:center; gap:12px; cursor:pointer;
+  }
+  .review-banner .rb-emoji{ font-size:26px; }
+  .review-banner .rb-txt{ flex:1; font-size:13px; line-height:1.45; }
+  .review-banner .rb-txt b{ color:#FF9CB8; }
+  .review-banner .rb-go{ font-size:18px; color:#FF9CB8; }
+
+  /* ---- entry ---- */
+  .hero-emoji{ font-size:64px; text-align:center; margin:22px 0 6px; }
+  .entry-title{ font-size:26px; font-weight:800; text-align:center; letter-spacing:-0.5px;}
+  .entry-sub{ font-size:15px; color:var(--gray-text); text-align:center; margin-top:8px; line-height:1.5;}
+  .concept-card{
+    margin-top:22px; background:var(--bg-soft); border-radius:var(--radius-md);
+    padding:18px; font-size:13.5px; color:#54303c; line-height:1.7;
+  }
+  .concept-card b{ color:var(--primary-dark); }
+  .flow-mini{ display:flex; align-items:center; justify-content:space-between; margin-top:18px; padding:0 4px; }
+  .flow-step{ text-align:center; flex:1; }
+  .flow-step .n{
+    width:30px; height:30px; border-radius:50%; background:var(--primary-soft); color:var(--primary-dark);
+    display:flex; align-items:center; justify-content:center; font-weight:800; font-size:13px; margin:0 auto 6px;
+  }
+  .flow-step .t{ font-size:11px; color:var(--gray-text); }
+  .flow-arrow{ color:var(--gray-line); font-size:14px; }
+
+  .mode-section{ margin-top:24px; }
+  .mode-title{ font-size:13px; font-weight:800; color:var(--gray-text); margin-bottom:10px; }
+  .mode-grid{ display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .mode-card{
+    border:1.5px solid var(--gray-line); border-radius:14px; padding:12px 12px 13px;
+    position:relative; cursor:pointer; background:#fff;
+  }
+  .mode-card.selected{ border-color:var(--primary); background:var(--bg-soft); }
+  .mode-card.locked{ opacity:0.55; }
+  .mode-card:active{ transform:scale(0.98); }
+  .mode-emoji{ font-size:22px; }
+  .mode-name{ font-size:13.5px; font-weight:800; margin-top:7px; }
+  .mode-desc{ font-size:11px; color:var(--gray-text); margin-top:3px; line-height:1.4; }
+  .mode-badge{
+    position:absolute; top:10px; right:10px; font-size:9.5px; font-weight:800;
+    padding:3px 7px; border-radius:6px; background:#EFEFEF; color:#8B8B8F;
+  }
+  .mode-badge.active{ background:var(--primary-soft); color:var(--primary-dark); }
+  .mode-badge.unlocked{ background:#E9F8EC; color:#2E9E4F; }
+  .mode-note{ font-size:11px; color:var(--gray-text); margin-top:10px; line-height:1.5; }
+
+  .toast{
+    position:absolute; bottom:100px; left:50%; transform:translate(-50%,0);
+    background:rgba(25,25,25,0.92); color:#fff; padding:11px 16px; border-radius:22px;
+    font-size:12.5px; font-weight:600; z-index:50; max-width:82%; text-align:center;
+    line-height:1.45; animation: toastPop 2.6s ease forwards;
+  }
+  @keyframes toastPop{
+    0%{ opacity:0; transform:translate(-50%,10px); }
+    10%{ opacity:1; transform:translate(-50%,0); }
+    88%{ opacity:1; }
+    100%{ opacity:0; }
+  }
+  .reward-pop{
+    position:absolute; top:50%; left:50%; transform:translate(-50%,-50%) scale(.9);
+    background:#fff; border-radius:22px; padding:26px 24px; z-index:60; width:78%;
+    text-align:center; box-shadow:0 20px 50px rgba(0,0,0,.3); border:2px solid var(--primary-soft);
+    animation: rewardPop .4s ease forwards;
+  }
+  @keyframes rewardPop{ from{opacity:0; transform:translate(-50%,-50%) scale(.9);} to{opacity:1; transform:translate(-50%,-50%) scale(1);} }
+  .reward-pop .rp-emoji{ font-size:52px; }
+  .reward-pop .rp-title{ font-size:19px; font-weight:800; margin-top:10px; color:var(--primary-dark); }
+  .reward-pop .rp-body{ font-size:13.5px; color:#555; margin-top:8px; line-height:1.6; }
+  .reward-pop .rp-btn{ margin-top:18px; }
+  .backdrop{ position:absolute; inset:0; background:rgba(0,0,0,.4); z-index:55; }
+
+  /* ---- recommend ---- */
+  .bubble-wrap{ display:flex; gap:10px; align-items:flex-start; margin-bottom:16px;}
+  .avatar{
+    width:36px; height:36px; border-radius:50%; background:linear-gradient(135deg,var(--primary),#FF6B96);
+    display:flex; align-items:center; justify-content:center; font-size:17px; flex:0 0 auto;
+  }
+  .bubble{
+    background:var(--bg-soft); padding:13px 15px; border-radius:4px 16px 16px 16px;
+    font-size:14.5px; line-height:1.55; font-weight:600; color:#4a2632;
+  }
+  .condition-row{ display:flex; justify-content:flex-end; margin-bottom:10px; }
+  .condition-chip{
+    display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:700;
+    color:var(--primary-dark); background:var(--primary-soft); padding:6px 11px; border-radius:20px;
+    border:1px solid #FFD3E0; max-width:78%; text-align:right; line-height:1.4;
+  }
+  .knows-chip{
+    display:inline-flex; align-items:center; gap:5px; font-size:11px; font-weight:700;
+    color:#2E9E4F; background:#E9F8EC; padding:6px 11px; border-radius:20px; margin-bottom:12px;
+  }
+  .menu-card{ border:1.5px solid var(--gray-line); border-radius:var(--radius-lg); overflow:hidden; margin-bottom:16px; }
+  .menu-image{ height:170px; display:flex; align-items:center; justify-content:center; font-size:72px; }
+  .menu-body{ padding:16px; }
+  .menu-name{ font-size:20px; font-weight:800; }
+  .menu-reason{ font-size:13px; color:var(--gray-text); margin-top:4px; }
+  .menu-meta{ display:flex; gap:10px; margin-top:10px; font-size:13px; color:#444; font-weight:600;}
+  .menu-tags{ display:flex; gap:6px; margin-top:10px; flex-wrap:wrap;}
+  .accept-btn{ margin-top:14px; }
+  .reject-label{ font-size:12.5px; color:var(--gray-text); font-weight:700; margin:18px 0 10px; }
+  .history-strip{
+    margin-top:20px; padding-top:16px; border-top:1px dashed var(--gray-line);
+    display:flex; align-items:center; justify-content:space-between; font-size:12.5px; color:var(--gray-text);
+    cursor:pointer;
+  }
+  .history-strip .chevron{ color:var(--gray-text); }
+  .dots{ display:flex; gap:5px; margin-top:12px; }
+  .dot{ width:6px; height:6px; border-radius:50%; background:var(--gray-line); }
+  .dot.active{ background:var(--primary); }
+
+  /* ---- history ---- */
+  .history-item{ display:flex; justify-content:space-between; align-items:center; padding:13px 0; border-bottom:1px solid var(--gray-line); }
+  .history-item .left{ display:flex; align-items:center; gap:10px; }
+  .history-item .emo{ font-size:22px; width:34px; text-align:center;}
+  .history-item .name{ font-size:14.5px; font-weight:700; }
+  .history-item .reason{ font-size:12.5px; color:var(--gray-text); margin-top:2px;}
+  .history-item .status{ font-size:12px; font-weight:700; }
+  .status-reject{ color:var(--gray-text); }
+  .status-accept{ color:var(--primary-dark); }
+  .summary-box{
+    background:var(--bg-soft); border-radius:var(--radius-md); padding:16px; margin-top:18px;
+    font-size:13.5px; line-height:1.6; color:#4a2632;
+  }
+  .summary-box .label{ font-size:11px; font-weight:800; color:var(--primary-dark); margin-bottom:6px; display:block;}
+
+  /* ---- confirm ---- */
+  .confirm-hero{ text-align:center; padding:8px 0 4px;}
+  .confirm-hero .tag-ok{
+    display:inline-block; font-size:12px; font-weight:800; color:var(--primary-dark);
+    background:var(--primary-soft); padding:5px 12px; border-radius:20px; margin-bottom:14px;
+  }
+  .decision-summary{ margin-top:16px; background:#FAFAFA; border-radius:var(--radius-md); padding:15px; font-size:13px; color:#555; line-height:1.6; }
+  .decision-summary .row{ display:flex; gap:8px; margin-bottom:6px; }
+  .decision-summary .row:last-child{ margin-bottom:0; }
+  .decision-summary .row .k{ color:var(--gray-text); flex:0 0 64px; font-weight:700;}
+  .btn-group{ display:flex; flex-direction:column; gap:10px; margin-top:22px;}
+
+  /* ---- order (depth-minimized) ---- */
+  .picked-store{
+    display:flex; align-items:center; gap:11px; background:var(--bg-soft);
+    border-radius:var(--radius-md); padding:13px 14px; margin-bottom:6px;
+  }
+  .picked-store .ps-thumb{ width:46px; height:46px; border-radius:12px; display:flex; align-items:center; justify-content:center; font-size:24px; flex:0 0 auto;}
+  .picked-store .ps-name{ font-size:14.5px; font-weight:800; }
+  .picked-store .ps-meta{ font-size:11.5px; color:#555; margin-top:3px; display:flex; gap:6px; flex-wrap:wrap; align-items:center;}
+  .picked-note{ font-size:11px; color:var(--gray-text); margin:8px 2px 16px; line-height:1.5; }
+  .dish-card{
+    display:flex; align-items:center; gap:12px; padding:13px 0; border-bottom:1px solid var(--gray-line); cursor:pointer;
+  }
+  .dish-card .dc-thumb{ width:60px; height:60px; border-radius:12px; display:flex; align-items:center; justify-content:center; font-size:28px; flex:0 0 auto;}
+  .dish-card .dc-name{ font-size:14.5px; font-weight:700; display:flex; align-items:center; gap:6px;}
+  .dish-card .dc-price{ font-size:13.5px; font-weight:800; margin-top:5px; }
+  .dish-card .dc-add{
+    margin-left:auto; width:30px; height:30px; border-radius:50%; border:1.5px solid var(--primary);
+    color:var(--primary); background:#fff; font-size:18px; font-weight:700; cursor:pointer; flex:0 0 auto;
+  }
+  .dish-card.added .dc-add{ background:var(--primary); color:#fff; }
+  .mini-tag{ font-size:10px; font-weight:800; color:var(--primary-dark); background:var(--primary-soft); padding:2px 6px; border-radius:5px;}
+  .order-bar{
+    position:absolute; left:0; right:0; bottom:0; padding:14px 20px 22px; background:#fff;
+    border-top:1px solid var(--gray-line);
+  }
+  .discount-badge{ font-size:11px; font-weight:800; color:#fff; background:var(--primary); padding:2px 7px; border-radius:6px; }
+
+  /* ---- order complete ---- */
+  .complete-hero{ text-align:center; padding:26px 0 6px; }
+  .complete-hero .ch-emoji{ font-size:60px; }
+  .affinity-gain{
+    display:inline-flex; align-items:center; gap:6px; margin-top:14px;
+    font-size:13px; font-weight:800; color:var(--primary-dark); background:var(--primary-soft);
+    padding:7px 14px; border-radius:20px;
+  }
+
+  /* ---- review chat ---- */
+  .review-textarea{
+    width:100%; margin-top:14px; border:1.5px solid var(--gray-line); border-radius:14px; padding:13px 14px;
+    font-family:var(--font); font-size:13.5px; line-height:1.6; color:var(--text); resize:none; min-height:96px;
+  }
+  .review-textarea:focus{ outline:none; border-color:var(--primary); }
+  .star-row{ display:flex; gap:4px; justify-content:center; font-size:26px; margin:6px 0 2px; }
+  .star{ cursor:pointer; color:var(--gray-line); }
+  .star.on{ color:var(--gold); }
+  .review-draft-label{ font-size:11px; font-weight:800; color:var(--primary-dark); margin:16px 0 0; }
+
+  /* ---- report ---- */
+  .report-stage{ text-align:center; padding:10px 0 4px; }
+  .report-stage .rs-emoji{ font-size:56px; }
+  .report-stage .rs-name{ font-size:22px; font-weight:800; margin-top:6px; }
+  .report-stage .rs-days{ font-size:13px; color:var(--gray-text); margin-top:4px; }
+  .report-grid{ display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:20px; }
+  .report-stat{ background:#FAFAFA; border-radius:14px; padding:14px; text-align:center; }
+  .report-stat .v{ font-size:22px; font-weight:800; color:var(--primary-dark); }
+  .report-stat .l{ font-size:11px; color:var(--gray-text); margin-top:4px; }
+  .report-section-title{ font-size:12px; font-weight:800; color:var(--gray-text); margin:22px 0 10px; }
+  .coupon-card{
+    display:flex; align-items:center; gap:12px; border:1.5px dashed var(--primary); border-radius:14px;
+    padding:13px 15px; margin-bottom:10px; background:var(--bg-soft);
+  }
+  .coupon-card .cc-emoji{ font-size:26px; }
+  .coupon-card .cc-name{ font-size:14px; font-weight:800; color:var(--primary-dark); }
+  .coupon-card .cc-sub{ font-size:11px; color:var(--gray-text); margin-top:2px; }
+
+  /* ---- exception ---- */
+  .exception-icon{ font-size:44px; text-align:center; margin-top:6px;}
+  .exception-options{ display:flex; flex-direction:column; gap:10px; margin-top:20px;}
+  .exception-options .opt{
+    padding:15px; border-radius:14px; border:1.5px solid var(--gray-line); font-size:14.5px; font-weight:700;
+    display:flex; justify-content:space-between; align-items:center; cursor:pointer;
+  }
+  .exception-options .opt:active{ background:var(--bg-soft); }
+
+  .footer-note{ text-align:center; font-size:11px; color:#c9c9c9; padding:14px 20px 4px; }
+  .dev-reset{ text-align:center; font-size:10.5px; color:#d5d5d5; padding:4px 0 10px; cursor:pointer; text-decoration:underline; }
+</style>
+</head>
+<body>
+
+<div class="device">
+  <div class="screen">
+    <div class="notch"></div>
+    <div class="statusbar">
+      <span>9:41</span>
+      <span class="icons">●●●●&nbsp; 5G&nbsp; 🔋</span>
+    </div>
+    <div class="app" id="app"></div>
+    <div class="home-indicator"><span></span></div>
+  </div>
+</div>
+
+<script>
+/* =========================================================
+   DATA  (v1 유지)
+========================================================= */
+const TAG_LABEL = {
+  oily:'기름진', harsh:'자극적인', light:'가벼운', heavy:'든든한', cold:'차가운', warm:'따뜻한',
+  soupy:'국물 있는', pricey:'가격대 높은', quick:'배달 빠른', solo:'혼밥하기 좋은', messy:'손에 묻는',
+  fastfood:'패스트푸드st', raw:'날 음식', forGroup:'여럿이 먹기 좋은', strongSmell:'냄새가 강한',
+  rice:'밥류', noodle:'면류', unfamiliar:'낯선', cheapquality:'부실한', plain:'평범한'
+};
+
+const REASON_MAP = {
+  '너무 기름져': { exclude:['oily'] },
+  '최근에 먹었어': { exclude:[], dup:true },
+  '혼자 먹기엔 양이 많아': { exclude:['forGroup'], prefer:['solo'] },
+  '손에 묻는 음식은 싫어': { exclude:['messy'] },
+  '너무 자극적이야': { exclude:['harsh'] },
+  '국물은 별로야': { exclude:['soupy'] },
+  '냄새가 부담돼': { exclude:['strongSmell'] },
+  '속 편한 게 좋아': { exclude:['harsh','oily'] },
+  '너무 가벼워': { exclude:['light'], prefer:['heavy'] },
+  '가격 대비 아쉬워': { exclude:['pricey'] },
+  '가격이 부담돼': { exclude:['pricey'] },
+  '따뜻한 음식이 좋아': { exclude:['cold'], prefer:['warm'] },
+  '차가운 건 별로야': { exclude:['cold'] },
+  '좀 더 가벼운 게 좋아': { exclude:['heavy'], prefer:['light'] },
+  '오늘은 밥 말고 면이 좋아': { exclude:['rice'], prefer:['noodle'] },
+  '더 빠르게 오는 메뉴가 좋아': { exclude:[], prefer:['quick'] },
+  '국물이 부담돼': { exclude:['soupy'] },
+  '무거운 느낌이야': { exclude:['heavy'] },
+  '느끼할 것 같아': { exclude:['oily'] },
+  '양념이 강할 것 같아': { exclude:['harsh'] },
+  '배달이 오래 걸릴 것 같아': { exclude:[], prefer:['quick'] },
+  '양이 적을 것 같아': { exclude:['light'], prefer:['heavy'] },
+  '오늘은 익힌 음식이 좋아': { exclude:['raw'] },
+  '금방 배고플 것 같아': { exclude:['light'], prefer:['heavy'] },
+  '자극적일 것 같아': { exclude:['harsh'] },
+  '패스트푸드 느낌이야': { exclude:['fastfood'] },
+  '낯선 음식이야': { exclude:['unfamiliar'] },
+  '반찬이 부실할 것 같아': { exclude:['cheapquality'] },
+  '특별한 느낌이 없어': { exclude:['plain'] },
+};
+
+const MENUS = [
+  { id:'chicken', name:'치킨', emoji:'🍗', category:'치킨', grad:'#FFE3C2,#FFB37A',
+    price:[18000,24000], time:35, tags:['oily','messy','forGroup'],
+    reasonText:'저녁 시간대에 만족도가 높은 메뉴',
+    reasons:['너무 기름져','최근에 먹었어','혼자 먹기엔 양이 많아','손에 묻는 음식은 싫어'] },
+  { id:'malatang', name:'마라탕', emoji:'🍲', category:'중식', grad:'#FFD2D2,#FF8A8A',
+    price:[12000,16000], time:30, tags:['harsh','soupy','strongSmell'],
+    reasonText:'얼큰한 국물이 생각날 시간',
+    reasons:['너무 자극적이야','국물은 별로야','냄새가 부담돼','속 편한 게 좋아'] },
+  { id:'salad', name:'샐러드', emoji:'🥗', category:'샐러드', grad:'#DFF5DA,#9FE39A',
+    price:[9000,13000], time:20, tags:['light','cold','pricey'],
+    reasonText:'가볍게 먹기 좋은 한 끼',
+    reasons:['너무 가벼워','가격 대비 아쉬워','따뜻한 음식이 좋아','차가운 건 별로야'] },
+  { id:'jeyuk', name:'제육덮밥', emoji:'🍚', category:'한식', grad:'#FFE1C4,#FFB067',
+    price:[9000,13000], time:25, tags:['heavy','warm','rice','solo'],
+    reasonText:'든든하고 빠르게 먹기 좋은 저녁 메뉴',
+    reasons:['최근에 먹었어','좀 더 가벼운 게 좋아','오늘은 밥 말고 면이 좋아','더 빠르게 오는 메뉴가 좋아'] },
+  { id:'gukbap', name:'국밥', emoji:'🍜', category:'한식', grad:'#F0E1D2,#D8B48E',
+    price:[9000,12000], time:25, tags:['warm','soupy','heavy','solo'],
+    reasonText:'속을 편하게 채워주는 메뉴',
+    reasons:['국물이 부담돼','무거운 느낌이야','냄새가 부담돼','최근에 먹었어'] },
+  { id:'donkatsu', name:'돈까스', emoji:'🍱', category:'일식', grad:'#FFEFC2,#FFD16B',
+    price:[11000,15000], time:30, tags:['oily','heavy','solo'],
+    reasonText:'바삭하고 든든한 한 끼',
+    reasons:['너무 기름져','느끼할 것 같아','가격이 부담돼','최근에 먹었어'] },
+  { id:'jjimdak', name:'찜닭', emoji:'🍖', category:'한식', grad:'#FFD9A0,#FF9F4A',
+    price:[20000,28000], time:40, tags:['harsh','heavy','forGroup'],
+    reasonText:'매콤달콤하게 든든히 먹기 좋은 메뉴',
+    reasons:['혼자 먹기엔 양이 많아','양념이 강할 것 같아','배달이 오래 걸릴 것 같아','가격이 부담돼'] },
+  { id:'sushi', name:'초밥', emoji:'🍣', category:'일식', grad:'#DCEFFF,#8FC7FF',
+    price:[15000,22000], time:30, tags:['cold','light','pricey','raw'],
+    reasonText:'깔끔하게 먹기 좋은 메뉴',
+    reasons:['가격이 부담돼','차가운 건 별로야','양이 적을 것 같아','오늘은 익힌 음식이 좋아'] },
+  { id:'burger', name:'햄버거', emoji:'🍔', category:'양식', grad:'#FFE1CC,#FFAE7A',
+    price:[8000,12000], time:20, tags:['quick','light','fastfood','solo'],
+    reasonText:'빠르게 든든히 채우기 좋은 메뉴',
+    reasons:['금방 배고플 것 같아','자극적일 것 같아','최근에 먹었어','패스트푸드 느낌이야'] },
+  { id:'poke', name:'포케', emoji:'🥙', category:'샐러드', grad:'#E4F5E1,#A8E0A0',
+    price:[11000,14000], time:25, tags:['light','cold','unfamiliar','solo'],
+    reasonText:'건강하게 가볍게 먹기 좋은 메뉴',
+    reasons:['너무 가벼워','차가운 건 별로야','양이 적을 것 같아','낯선 음식이야'] },
+  { id:'dosirak', name:'도시락', emoji:'🍙', category:'한식', grad:'#F5EAD2,#E0C58C',
+    price:[7000,10000], time:15, tags:['solo','quick','heavy'],
+    reasonText:'빠르고 간편하게 먹기 좋은 메뉴',
+    reasons:['반찬이 부실할 것 같아','최근에 먹었어','특별한 느낌이 없어','양념이 강할 것 같아'] },
+  { id:'tteok', name:'떡볶이', emoji:'🌶️', category:'분식', grad:'#FFD8DE,#FF8FA0',
+    price:[8000,12000], time:20, tags:['harsh','quick','messy'],
+    reasonText:'매콤하게 기분 전환하기 좋은 메뉴',
+    reasons:['너무 자극적이야','손에 묻는 음식은 싫어','최근에 먹었어','속 편한 게 좋아'] },
+];
+
+const STORE_NAMES = ['든든한 한끼','오늘의 정성','맛있는 하루','왕가네','정든','미식가의','손맛 가득','우리동네','바로그집','든든식탁'];
+
+// MVP는 남자친구 모드만 활성. 확장 모드는 추후 업데이트 — 모드마다 호감도(진척도)가 따로 쌓일 예정, 사용 허들 없음.
+const MODES = [
+  { id:'boyfriend', emoji:'💑', title:'남자친구 모드', desc:'좋아하는 사람에게 다정하게 맞춰가는 톤', status:'active' },
+  { id:'mom', emoji:'🧡', title:'엄마 모드', desc:'식습관 챙겨주는 다정한 잔소리 톤', status:'soon' },
+  { id:'friend', emoji:'🍻', title:'친구 모드', desc:'편하고 친근하게 추천해주는 톤', status:'soon' },
+  { id:'trainer', emoji:'💪', title:'트레이너 모드', desc:'단백질·칼로리 신경 써주는 톤', status:'soon' },
+  { id:'subordinate', emoji:'🗂️', title:'부하직원 모드', desc:'메뉴를 결재 올리듯 보고하는 톤', status:'soon' },
+];
+
+const REACTION_MAP = {
+  '너무 기름져': '아 맞아~ 사실 나도 다시 생각해보니 오늘은 좀 무거웠을 수 있겠다.',
+  '최근에 먹었어': '아 맞다, 그거 얼마 전에 먹었지. 내가 깜빡했다.',
+  '혼자 먹기엔 양이 많아': '아 그러네, 혼자 먹기엔 양이 좀 많겠다.',
+  '손에 묻는 음식은 싫어': '아 맞다, 손에 묻는 건 오늘 별로겠다.',
+  '너무 자극적이야': '아하… 오늘은 그 느낌이 아닌가 보다.',
+  '국물은 별로야': '아, 국물은 오늘 별로구나.',
+  '냄새가 부담돼': '아 그러네, 냄새는 좀 부담될 수 있겠다.',
+  '속 편한 게 좋아': '아 맞다, 오늘은 속 편한 게 좋겠다.',
+  '너무 가벼워': '아, 오늘은 제대로 배부른 게 먹고 싶은 거구나.',
+  '가격 대비 아쉬워': '그러네, 가격 생각하면 좀 아쉬울 수 있겠다.',
+  '가격이 부담돼': '아 맞아, 오늘은 부담 없는 쪽이 낫겠다.',
+  '따뜻한 음식이 좋아': '아 맞다, 오늘은 따뜻한 게 당기는구나.',
+  '차가운 건 별로야': '아하, 차가운 건 오늘 별로구나.',
+  '좀 더 가벼운 게 좋아': '아 그럼 좀 더 가볍게 가야겠다.',
+  '오늘은 밥 말고 면이 좋아': '아 맞다, 오늘은 면이 당기는구나.',
+  '더 빠르게 오는 메뉴가 좋아': '아 그러네, 배고픈데 빨리 와야지.',
+  '국물이 부담돼': '아, 국물은 오늘 별로구나.',
+  '무거운 느낌이야': '아 그러네, 오늘은 좀 가볍게 가는 게 낫겠다.',
+  '느끼할 것 같아': '아 맞아, 그건 좀 느끼할 수 있겠다.',
+  '양념이 강할 것 같아': '아 그러네, 양념 센 건 오늘 부담될 수 있겠다.',
+  '배달이 오래 걸릴 것 같아': '아 맞다, 배고픈데 오래 걸리면 안 되지.',
+  '양이 적을 것 같아': '아 그럼 좀 더 든든한 걸로 가야겠다.',
+  '오늘은 익힌 음식이 좋아': '아 맞다, 오늘은 익힌 게 편하겠다.',
+  '금방 배고플 것 같아': '아 그러네, 금방 꺼지면 안 되지.',
+  '자극적일 것 같아': '아하… 오늘은 그 느낌이 아닌가 보다.',
+  '패스트푸드 느낌이야': '아 그러네, 오늘은 그런 느낌은 아니겠다.',
+  '낯선 음식이야': '아 맞다, 낯선 것보다 편한 게 낫겠다.',
+  '반찬이 부실할 것 같아': '아 그러네, 오늘은 좀 더 든든하게 가야겠다.',
+  '특별한 느낌이 없어': '음… 그럼 오늘은 좀 더 끌리는 걸로 가보자.',
+};
+
+const CLOSING_TEMPLATES = [
+  m => `그럼 이건 어때? ${m.name}, 방금 것보단 훨씬 괜찮을 것 같아.`,
+  m => `그럼 ${m.name} 쪽으로 가볼까?`,
+  m => `좋아, 그럼 ${m.name}로 다시 생각해볼게.`,
+  m => `그럼 네가 먹기 편한 쪽으로, ${m.name} 어때?`,
+  m => `그럼 오늘 기분에 더 맞을 것 같은 ${m.name}은 어때?`,
+];
+
+/* =========================================================
+   AFFINITY (호감도) — 관계 성장 시스템
+========================================================= */
+const STAGES = [
+  { key:'crush',    name:'썸',          emoji:'💗', min:0,   next:40,  blurb:'서로 알아가는 중' },
+  { key:'early',    name:'연애 초기',    emoji:'💓', min:40,  next:100, blurb:'점점 취향을 알아가는 중' },
+  { key:'stable',   name:'연애 안정기',  emoji:'💞', min:100, next:180, blurb:'웬만한 건 눈치로 안다' },
+  { key:'longterm', name:'오래된 연인',  emoji:'💖', min:180, next:null,blurb:'말 안 해도 척하면 척' },
+];
+const AFFINITY_ORDER = 20;   // 추천 수락 → 주문
+const AFFINITY_REVIEW = 12;  // 리뷰 대화 응답
+const ANNIV_SPAN = 100;      // 오래된 연인(180) 이후 매 100마다 기념일 보상 — 난이도 차등(40→60→80→100)의 연장
+// 단계를 채울 때마다 실질 혜택(쿠폰)이 도착 — 보상은 혜택으로 일원화, 모드 해금 없음
+const STAGE_REWARD = {
+  1: { emoji:'💓', title:'연애 초기가 됐어요', body:'관계 리포트가 열리고, 2,000원 할인 쿠폰이 도착했어요!' },
+  2: { emoji:'💞', title:'연애 안정기 도달!', body:'배달비 무료 쿠폰을 받았어요.' },
+  3: { emoji:'💖', title:'오래된 연인이 됐어요', body:'5,000원 할인 쿠폰 + "네 취향 다 알아" 원샷 적중 모드가 열렸어요!' },
+};
+const STAGE_COUPON = {
+  1: { id:'disc2000', emoji:'🎟️', name:'2,000원 할인 쿠폰', sub:'연애 초기 달성 보상' },
+  2: { id:'freedelivery', emoji:'🛵', name:'배달비 무료 쿠폰', sub:'연애 안정기 달성 보상' },
+  3: { id:'disc5000', emoji:'💝', name:'5,000원 할인 쿠폰', sub:'오래된 연인 달성 보상' },
+};
+
+const PKEY = 'yogiyo_proto_v2_profile';
+function freshProfile(){
+  return { affinityTotal:0, daysTogether:0, orderCount:0, reviewCount:0,
+           coupons:[], taste:{exclude:{},prefer:{}}, pendingReview:null };
+}
+function loadProfile(){
+  try{ const raw = localStorage.getItem(PKEY); if(raw) return JSON.parse(raw); }catch(e){}
+  return freshProfile();
+}
+function saveProfile(){ try{ localStorage.setItem(PKEY, JSON.stringify(state.profile)); }catch(e){} }
+function resetProfile(){ state.profile = freshProfile(); saveProfile(); backToEntry(); }
+
+function stageInfo(total){
+  let idx = 0;
+  for(let i=0;i<STAGES.length;i++){ if(total >= STAGES[i].min) idx = i; }
+  const st = STAGES[idx];
+  if(st.next === null){
+    // 오래된 연인 이후: 매 ANNIV_SPAN마다 기념일 게이지가 다시 참
+    const k = Math.floor((total - st.min) / ANNIV_SPAN);
+    const base = st.min + k * ANNIV_SPAN;
+    return { idx, stage:st, pct: Math.min(100, Math.round((total - base)/ANNIV_SPAN*100)), toNext: base + ANNIV_SPAN - total, anniv:true, annivCount:k };
+  }
+  const pct = Math.min(100, Math.round((total - st.min)/(st.next - st.min)*100));
+  return { idx, stage:st, pct, toNext: st.next - total, anniv:false, annivCount:0 };
+}
+function annivCountAt(total){ return total >= 180 ? Math.floor((total-180)/ANNIV_SPAN) : 0; }
+function addAffinity(points){
+  const beforeTotal = state.profile.affinityTotal;
+  const before = stageInfo(beforeTotal).idx;
+  state.profile.affinityTotal += points;
+  const afterTotal = state.profile.affinityTotal;
+  const after = stageInfo(afterTotal).idx;
+  const rewards = [];
+  for(let i=before+1;i<=after;i++){
+    const c = STAGE_COUPON[i];
+    if(c && !state.profile.coupons.some(x=>x.id===c.id)) state.profile.coupons.push(c);
+    if(STAGE_REWARD[i]) rewards.push(STAGE_REWARD[i]);
+  }
+  // 기념일 크로스: 오래된 연인 이후 매 100마다 반복 보상
+  for(let n = annivCountAt(beforeTotal)+1; n <= annivCountAt(afterTotal); n++){
+    if(!state.profile.coupons.some(x=>x.id==='anniv'+n)){
+      state.profile.coupons.push({ id:'anniv'+n, emoji:'🎉', name:'기념일 쿠폰 3,000원', sub:n+'번째 기념일 보상' });
+    }
+    rewards.push({ emoji:'🎉', title:n+'번째 기념일이에요!', body:'3,000원 기념일 쿠폰이 도착했어요. 앞으로도 잘 부탁해 :)' });
+  }
+  saveProfile();
+  return { before, after, rewards };
+}
+
+/* =========================================================
+   STATE
+========================================================= */
+let state = null;
+
+function freshSession(){
+  return {
+    history: [], rejectionCount: 0, shownMenuIds: [],
+    excludeTags: {}, preferTags: {},
+    currentMenu: null, lastReasonLabel: null,
+    confirmedMenu: null, lastMent: '', mode: 'boyfriend',
+    order: null, // {store, dishes:[selected]}
+  };
+}
+
+function init(){
+  state = { screen:'entry', session: freshSession(), profile: loadProfile() };
+  render();
+}
+
+/* =========================================================
+   HELPERS
+========================================================= */
+function timeContext(){
+  const h = new Date().getHours();
+  if(h>=11 && h<14) return '슬슬 점심시간이니까';
+  if(h>=17 && h<21) return '오늘 하루도 고생 많았으니까';
+  if(h>=21 || h<2) return '출출해지는 시간이니까';
+  return '지금 딱';
+}
+function priceStr(m){ return `${m.price[0].toLocaleString()}원~${m.price[1].toLocaleString()}원`; }
+
+function scoreMenu(m, s){
+  let score = Math.random()*1.2;
+  m.tags.forEach(t=>{
+    if(s.excludeTags[t]) score -= 4*s.excludeTags[t];
+    if(s.preferTags[t]) score += 2.4*s.preferTags[t];
+    // 누적 취향(장기 개인화)도 살짝 반영 — "AI가 나를 알아감"
+    if(state.profile.taste.exclude[t]) score -= 1.2*state.profile.taste.exclude[t];
+    if(state.profile.taste.prefer[t]) score += 1.0*state.profile.taste.prefer[t];
+  });
+  if(s.currentMenu && m.category === s.currentMenu.category) score -= 1.5;
+  return score;
+}
+function pickMenu(s){
+  let pool = MENUS.filter(m => !s.shownMenuIds.includes(m.id));
+  if(pool.length === 0){
+    const recent = s.shownMenuIds.slice(-2);
+    pool = MENUS.filter(m => !recent.includes(m.id));
+  }
+  pool.sort((a,b)=> scoreMenu(b,s) - scoreMenu(a,s));
+  return pool[0];
+}
+
+function ment(kind, ctx){
+  const s = state.session;
+  if(kind === 'first'){
+    const known = topTags(state.profile.taste.exclude, 1).map(t=>TAG_LABEL[t]).filter(Boolean);
+    if(state.profile.daysTogether>0 && known.length){
+      return `${timeContext()} ${ctx.menu.name} 어때? 너 요즘 ${known[0]} 건 잘 안 당겨하길래 빼봤어.`;
+    }
+    return `${timeContext()} ${ctx.menu.name} 어때? 이 정도면 꽤 괜찮은 제안 같은데.`;
+  }
+  if(kind === 're'){
+    const reaction = REACTION_MAP[ctx.reason] || '아, 그건 오늘 안 끌리는구나.';
+    const closing = CLOSING_TEMPLATES[Math.floor(Math.random()*CLOSING_TEMPLATES.length)](ctx.menu);
+    let text = `${reaction} ${closing}`;
+    if(ctx.count === 3) text += ' 그래도 같이 찾아가는 것도 나쁘지 않네.';
+    if(ctx.count === 4) text += ' 이번엔 딱 맞았으면 좋겠다.';
+    return text;
+  }
+  if(kind === 'confirm'){
+    const c = s.rejectionCount;
+    const tail = c>0 ? '그래도 같이 찾아서 다행이야.' : '한 번에 딱 맞아떨어지다니, 오늘 잘 맞나 봐.';
+    return `드디어 찾았다. ${tail} 오늘의 답은 ${ctx.menu.name}이야.`;
+  }
+  if(kind === 'exception'){ return '음… 오늘 따라 촉이 잘 안 맞나 보다. 그럼 이렇게 골라볼까?'; }
+}
+
+function topTags(obj, n){ return Object.entries(obj).sort((a,b)=>b[1]-a[1]).slice(0,n).map(e=>e[0]); }
+function summaryText(s){
+  if(s.history.length === 0) return '아직 조건을 파악하는 중이에요.';
+  const ex = topTags(s.excludeTags, 2).map(t=>TAG_LABEL[t]).filter(Boolean);
+  const pr = topTags(s.preferTags, 1).map(t=>TAG_LABEL[t]).filter(Boolean);
+  let parts = [];
+  if(ex.length) parts.push(`${ex.join(', ')} 메뉴는 피하고 싶어`);
+  if(pr.length) parts.push(`${pr.join(', ')} 메뉴가 필요해`);
+  if(parts.length === 0) return '지금까지 특별히 싫어하는 조건은 없었어요. 취향이 넓으시네요.';
+  return `지금까지 보면 오늘은 ${parts.join(', ')} 보여요.`;
+}
+
+// 확정 메뉴를 파는 매장 자동 선정 (depth 최소화 — 매장 리스트를 먼저 고르지 않음)
+function bestStore(menu){
+  const seed = menu.id.split('').reduce((a,c)=>a+c.charCodeAt(0),0);
+  const rating = (4.5 + ((seed*13)%5)/10).toFixed(1);
+  const reviews = 800 + (seed*29)%2200;
+  const time = Math.max(15, menu.time - 5 + (seed%8));
+  const fee = (seed%3===0) ? 0 : 1000 + (seed%3)*500;
+  return { name: STORE_NAMES[seed % STORE_NAMES.length] + ' ' + menu.name, rating, reviews, time, fee };
+}
+// 그 매장이 실제로 파는 주문 가능한 음식(변형) — 바로 담아 주문
+function dishesFor(m){
+  const base = m.price[0], hi = m.price[1];
+  const mid = Math.round((base+hi)/2/100)*100;
+  return [
+    { id:'d1', name:`${m.name} 기본`, price:base, tag:'인기', emoji:m.emoji },
+    { id:'d2', name:`${m.name} 곱빼기`, price:mid, tag:'', emoji:m.emoji },
+    { id:'d3', name:`${m.name} + 사이드 세트`, price:hi, tag:'세트', emoji:m.emoji },
+  ];
+}
+
+/* =========================================================
+   ACTIONS
+========================================================= */
+function startSession(){
+  const s = freshSession();
+  s.mode = state.session ? state.session.mode : 'boyfriend';
+  const first = pickMenu(s);
+  s.currentMenu = first;
+  s.shownMenuIds.push(first.id);
+  s.lastMent = ment('first', { menu:first });
+  s.lastReasonLabel = null;
+  state.session = s;
+  state.screen = 'recommend';
+  render();
+}
+function acceptMenu(){
+  const s = state.session;
+  s.history.push({ menuId:s.currentMenu.id, name:s.currentMenu.name, emoji:s.currentMenu.emoji, action:'accept', reason:null });
+  s.lastMent = ment('confirm', { menu:s.currentMenu });
+  s.confirmedMenu = s.currentMenu;
+  state.screen = 'confirm';
+  render();
+}
+function rejectMenu(reasonLabel){
+  const s = state.session;
+  const rejectedMenu = s.currentMenu;
+  s.history.push({ menuId:rejectedMenu.id, name:rejectedMenu.name, emoji:rejectedMenu.emoji, action:'reject', reason:reasonLabel });
+  s.rejectionCount += 1;
+  const map = REASON_MAP[reasonLabel] || {exclude:[],prefer:[]};
+  (map.exclude||[]).forEach(t=> s.excludeTags[t] = (s.excludeTags[t]||0)+1 );
+  (map.prefer||[]).forEach(t=> s.preferTags[t] = (s.preferTags[t]||0)+1 );
+  if(s.rejectionCount >= 5){ state.screen = 'exception'; render(); return; }
+  const next = pickMenu(s);
+  s.currentMenu = next;
+  s.shownMenuIds.push(next.id);
+  s.lastReasonLabel = reasonLabel;
+  s.lastMent = ment('re', { menu: next, reason: reasonLabel, count: s.rejectionCount });
+  state.screen = 'recommend';
+  render();
+}
+function applyExceptionOption(opt){
+  const s = state.session;
+  if(opt === 'restart'){ startSession(); return; }
+  if(opt === 'quick'){ s.preferTags['quick'] = (s.preferTags['quick']||0)+3; }
+  if(opt === 'discount'){ s.preferTags['quick'] = (s.preferTags['quick']||0)+1; }
+  if(opt === 'random'){ s.excludeTags = {}; s.preferTags = {}; }
+  s.rejectionCount = 0;
+  const next = pickMenu(s);
+  s.currentMenu = next;
+  s.shownMenuIds.push(next.id);
+  s.lastReasonLabel = null;
+  s.lastMent = `좋아, 조건 다시 잡았어. ${timeContext()} ${next.name} 어때?`;
+  state.screen = 'recommend';
+  render();
+}
+
+// depth 최소화 주문 흐름
+function goOrder(){
+  const s = state.session;
+  const m = s.confirmedMenu;
+  s.order = { store: bestStore(m), dishes:[], selected:{} };
+  // 기본으로 '기본' 메뉴 1개 담아둠 → 바로 주문 가능
+  s.order.selected['d1'] = true;
+  state.screen = 'order';
+  render();
+}
+function toggleDish(id){
+  const sel = state.session.order.selected;
+  sel[id] = !sel[id];
+  render();
+}
+function placeOrder(){
+  const s = state.session;
+  const m = s.confirmedMenu;
+  const info = addAffinity(AFFINITY_ORDER);
+  state.profile.orderCount += 1;
+  state.profile.daysTogether += 1;
+  state.profile.pendingReview = { menuId:m.id, name:m.name, emoji:m.emoji };
+  saveProfile();
+  state.screen = 'orderComplete';
+  render();
+  queueRewards(info.rewards);
+}
+
+// 주문 후 리뷰 대화 루프
+const REVIEW_REACTIONS = [
+  { label:'완전 맛있었어 👍', stars:5, taste:{}, draft:m=>`${m.name} 정말 맛있게 잘 먹었어요. 다음에 또 시킬 것 같아요!` },
+  { label:'딱 좋았어', stars:5, taste:{}, draft:m=>`${m.name} 딱 좋았어요. 배달도 빠르고 만족스러웠습니다.` },
+  { label:'양이 좀 아쉬웠어', stars:4, taste:{prefer:['heavy']}, draft:m=>`${m.name} 맛은 좋았는데 양이 조금 아쉬웠어요. 그래도 잘 먹었습니다.` },
+  { label:'좀 매웠어', stars:4, taste:{exclude:['harsh']}, draft:m=>`${m.name} 괜찮았는데 저한텐 좀 매웠어요. 순한 맛도 있으면 좋겠네요.` },
+  { label:'그냥 그랬어', stars:3, taste:{exclude:['plain']}, draft:m=>`${m.name} 무난했어요. 나쁘진 않았습니다.` },
+];
+function goReview(){
+  if(!state.profile.pendingReview){ backToEntry(); return; }
+  state.session.reviewPick = null;
+  state.session.reviewDraft = '';
+  state.session.reviewStars = 0;
+  state.screen = 'reviewChat';
+  render();
+}
+function pickReviewReaction(i){
+  const r = REVIEW_REACTIONS[i];
+  const pr = state.profile.pendingReview;
+  const menu = MENUS.find(m=>m.id===pr.menuId) || {name:pr.name};
+  state.session.reviewPick = i;
+  state.session.reviewStars = r.stars;
+  state.session.reviewDraft = r.draft(menu);
+  // 취향 학습(장기 개인화)
+  (r.taste.exclude||[]).forEach(t=> state.profile.taste.exclude[t]=(state.profile.taste.exclude[t]||0)+1);
+  (r.taste.prefer||[]).forEach(t=> state.profile.taste.prefer[t]=(state.profile.taste.prefer[t]||0)+1);
+  render();
+}
+function submitReview(){
+  const ta = document.getElementById('reviewText');
+  if(ta) state.session.reviewDraft = ta.value;
+  const info = addAffinity(AFFINITY_REVIEW);
+  state.profile.reviewCount += 1;
+  state.profile.pendingReview = null;
+  saveProfile();
+  state.screen = 'reviewDone';
+  render();
+  queueRewards(info.rewards);
+}
+
+function selectMode(id){
+  const mode = MODES.find(m=>m.id===id);
+  if(mode.status === 'active'){
+    state.session.mode = id;
+    render();
+    return;
+  }
+  showToast(`${mode.title}는 확장 버전에서 열려요. 모드마다 호감도가 따로 쌓일 예정이에요!`);
+}
+
+/* nav */
+function openHistory(){ state.screen='history'; render(); }
+function backFromHistory(){ state.screen='recommend'; render(); }
+function backToConfirm(){ state.screen='confirm'; render(); }
+function backToEntry(){ state.screen='entry'; state.session = freshSession(); render(); }
+function openReport(){ state.screen='report'; render(); }
+function backFromReport(){ state.screen='entry'; render(); }
+
+/* toast / reward */
+function showToast(msg){
+  const screen = document.querySelector('.screen');
+  const ex = screen.querySelector('.toast'); if(ex) ex.remove();
+  const t = document.createElement('div'); t.className='toast'; t.textContent=msg;
+  screen.appendChild(t); setTimeout(()=> t.remove(), 2600);
+}
+let _rewardQueue = [];
+function queueRewards(rewards){ if(rewards && rewards.length){ _rewardQueue = _rewardQueue.concat(rewards); showNextReward(); } }
+function showNextReward(){
+  if(_rewardQueue.length===0) return;
+  const r = _rewardQueue.shift();
+  const screen = document.querySelector('.screen');
+  const bd = document.createElement('div'); bd.className='backdrop';
+  const pop = document.createElement('div'); pop.className='reward-pop';
+  pop.innerHTML = `<div class="rp-emoji">${r.emoji}</div><div class="rp-title">${r.title}</div><div class="rp-body">${r.body}</div>
+    <div class="rp-btn"><button class="btn-primary">좋아!</button></div>`;
+  const close = ()=>{ bd.remove(); pop.remove(); showNextReward(); };
+  pop.querySelector('button').onclick = close;
+  bd.onclick = close;
+  screen.appendChild(bd); screen.appendChild(pop);
+}
+
+/* =========================================================
+   RENDER
+========================================================= */
+function render(){
+  const app = document.getElementById('app');
+  const map = {
+    entry:screenEntry, recommend:screenRecommend, history:screenHistory,
+    confirm:screenConfirm, order:screenOrder, orderComplete:screenOrderComplete,
+    reviewChat:screenReviewChat, reviewDone:screenReviewDone, report:screenReport, exception:screenException,
+  };
+  app.innerHTML = (map[state.screen]||screenEntry)();
+  app.scrollTop = 0;
+}
+
+function affinityHudHTML(){
+  const info = stageInfo(state.profile.affinityTotal);
+  const days = state.profile.daysTogether;
+  return `
+    <div class="affinity-hud" onclick="openReport()">
+      <div class="affinity-top">
+        <div class="affinity-stage">
+          <span class="em">${info.stage.emoji}</span>
+          <div>
+            <div class="nm">${info.stage.name}</div>
+            <div class="sub">${info.stage.blurb}</div>
+          </div>
+        </div>
+        <span class="affinity-days">${days>0 ? '함께 '+days+'일째' : '오늘 처음'}</span>
+      </div>
+      <div class="affinity-barwrap"><div class="affinity-bar" style="width:${info.pct}%;"></div></div>
+      <div class="affinity-meta">
+        <span>호감도 ${state.profile.affinityTotal}</span>
+        <span>${info.anniv ? '다음 기념일 🎉까지 '+info.toNext : '다음 단계까지 '+info.toNext}</span>
+      </div>
+    </div>`;
+}
+function affinityChipHTML(){
+  const info = stageInfo(state.profile.affinityTotal);
+  return `<span class="affinity-chip" onclick="openReport()">${info.stage.emoji} ${info.stage.name} · ${state.profile.affinityTotal}</span>`;
+}
+
+function screenEntry(){
+  const pr = state.profile.pendingReview;
+  const returning = state.profile.daysTogether>0;
+  return `
+    <div class="brand-row"><span class="logo">요기요</span><span class="badge">AI 해커톤 프로토타입 v2</span></div>
+    ${affinityHudHTML()}
+    ${pr ? `
+    <div class="review-banner" onclick="goReview()">
+      <span class="rb-emoji">💬</span>
+      <div class="rb-txt">어제 시킨 <b>${pr.name}</b> 어땠어? 남자친구가 궁금해해요.<br>리뷰 남기면 호감도가 올라가요 (+${AFFINITY_REVIEW})</div>
+      <span class="rb-go">›</span>
+    </div>` : ''}
+    <div class="content" style="padding-top:16px;">
+      <div class="hero-emoji">🍽️</div>
+      <div class="entry-title">${returning ? '오늘도 뭐 먹지?' : '오늘 뭐 먹지?'}</div>
+      <div class="entry-sub">${returning ? '오늘도 내가 골라줄게.<br>싫은 것만 말해줘.' : '먹고 싶은 건 몰라도,<br>싫은 건 바로 알잖아요.'}</div>
+
+      <div class="concept-card">
+        AI가 메뉴를 먼저 제안하면, <b>마음에 안 드는 이유</b>를 골라주세요.<br>
+        <b>거절할수록 나를 알아가고, 함께 먹을수록 가까워져요.</b> (남자친구 모드)
+      </div>
+
+      <div class="mode-section">
+        <div class="mode-title">어떤 말투로 골라볼까요?</div>
+        <div class="mode-grid">
+          ${MODES.map(m => {
+            const active = m.status === 'active';
+            const selected = state.session.mode===m.id;
+            const badge = active ? `<span class="mode-badge active">기본</span>` : `<span class="mode-badge">준비중</span>`;
+            return `
+            <div class="mode-card ${selected?'selected':''} ${active?'':'locked'}" onclick="selectMode('${m.id}')">
+              ${badge}
+              <div class="mode-emoji">${m.emoji}</div>
+              <div class="mode-name">${m.title}</div>
+              <div class="mode-desc">${m.desc}</div>
+            </div>`;
+          }).join('')}
+        </div>
+        <div class="mode-note">확장 모드는 추후 업데이트로 열려요. 모드마다 호감도(진척도)가 따로 쌓여, 캐릭터마다 관계가 각각 자랍니다.</div>
+      </div>
+
+      <div class="flow-mini">
+        <div class="flow-step"><div class="n">1</div><div class="t">AI 추천</div></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-step"><div class="n">2</div><div class="t">거절 사유</div></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-step"><div class="n">3</div><div class="t">바로 주문</div></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-step"><div class="n">4</div><div class="t">리뷰·호감도</div></div>
+      </div>
+
+      <div style="margin-top:28px;">
+        <button class="btn-primary" onclick="startSession()">AI 추천 시작하기</button>
+      </div>
+      <div class="footer-note">MVP 데모 · 샘플 메뉴/매장 데이터 기반</div>
+      <div class="dev-reset" onclick="resetProfile()">관계 초기화 (데모용)</div>
+    </div>
+  `;
+}
+
+function screenRecommend(){
+  const s = state.session;
+  const m = s.currentMenu;
+  const isRe = s.lastReasonLabel !== null;
+  const recentHistory = s.history.slice(-3).reverse();
+  const knows = state.profile.daysTogether>0 && topTags(state.profile.taste.exclude,1).length>0;
+  return `
+    <div class="topbar">
+      <button class="icon-btn" onclick="backToEntry()">✕</button>
+      <div class="title">AI 추천</div>
+      ${affinityChipHTML()}
+    </div>
+    <div class="content">
+      ${knows ? `<div class="knows-chip">💚 지난 취향을 기억하고 추천했어요</div>` : ''}
+      ${isRe ? `<div class="condition-row"><div class="condition-chip">✓ 반영한 조건: ${s.lastReasonLabel}</div></div>` : ''}
+
+      <div class="bubble-wrap">
+        <div class="avatar">🤖</div>
+        <div class="bubble">${s.lastMent}</div>
+      </div>
+
+      <div class="menu-card">
+        <div class="menu-image" style="background:linear-gradient(135deg, ${m.grad});">${m.emoji}</div>
+        <div class="menu-body">
+          <div class="menu-name">${m.name}</div>
+          <div class="menu-reason">${m.reasonText}</div>
+          <div class="menu-meta">
+            <span>💰 ${priceStr(m)}</span><span>·</span><span>🛵 배달 약 ${m.time}분</span>
+          </div>
+          <div class="menu-tags">
+            <span class="tag">${m.category}</span>
+            ${m.tags.slice(0,2).map(t=>`<span class="tag">${TAG_LABEL[t]||t}</span>`).join('')}
+          </div>
+          <div class="accept-btn"><button class="btn-primary" onclick="acceptMenu()">이걸로 먹을래</button></div>
+        </div>
+      </div>
+
+      <div class="reject-label">아니면, 어떤 점이 별로예요?</div>
+      <div class="pill-row">
+        ${m.reasons.map(r => `<div class="pill" onclick="rejectMenu('${r.replace(/'/g,"\\'")}')">${r}</div>`).join('')}
+      </div>
+
+      <div class="dots">
+        ${[0,1,2,3,4].map(i=>`<div class="dot ${i < s.rejectionCount ? 'active' : ''}"></div>`).join('')}
+      </div>
+
+      ${recentHistory.length ? `
+      <div class="history-strip" onclick="openHistory()">
+        <span>최근 거절: ${recentHistory.map(h=>h.name).join(' · ')}</span>
+        <span class="chevron">›</span>
+      </div>` : ''}
+    </div>
+  `;
+}
+
+function screenHistory(){
+  const s = state.session;
+  return `
+    <div class="topbar">
+      <button class="icon-btn" onclick="backFromHistory()">←</button>
+      <div class="title">지금까지 이렇게 좁혀왔어요</div>
+    </div>
+    <div class="content">
+      ${s.history.length === 0 ? `<div style="color:var(--gray-text); font-size:14px; padding:20px 0;">아직 기록이 없어요.</div>` : ''}
+      ${s.history.map(h => `
+        <div class="history-item">
+          <div class="left">
+            <div class="emo">${h.emoji}</div>
+            <div><div class="name">${h.name}</div>${h.reason ? `<div class="reason">${h.reason}</div>` : ''}</div>
+          </div>
+          <div class="status ${h.action==='accept' ? 'status-accept' : 'status-reject'}">${h.action==='accept' ? '✓ 확정' : '거절'}</div>
+        </div>
+      `).join('')}
+      <div class="summary-box"><span class="label">AI 요약</span>${summaryText(s)}</div>
+      <div class="btn-group">
+        <button class="btn-primary" onclick="backFromHistory()">계속 추천받기</button>
+        <button class="btn-secondary" onclick="backToEntry()">처음부터 다시</button>
+      </div>
+    </div>
+  `;
+}
+
+function screenConfirm(){
+  const s = state.session;
+  const m = s.confirmedMenu;
+  const uniqueEx = [...new Set(topTags(s.excludeTags,2).map(t=>TAG_LABEL[t]))].filter(Boolean);
+  return `
+    <div class="topbar">
+      <button class="icon-btn" style="visibility:hidden;">✕</button>
+      <div class="title">최종 메뉴 확정</div>
+      <div style="width:34px;"></div>
+    </div>
+    <div class="content">
+      <div class="confirm-hero">
+        <span class="tag-ok">오늘의 메뉴 확정</span>
+        <div class="hero-emoji" style="margin-top:0;">${m.emoji}</div>
+        <div class="entry-title" style="font-size:24px;">${m.name}</div>
+      </div>
+      <div class="bubble-wrap" style="margin-top:18px;">
+        <div class="avatar">🤖</div>
+        <div class="bubble">${s.lastMent}</div>
+      </div>
+      <div class="decision-summary">
+        <div class="row"><span class="k">거절 횟수</span><span>${s.rejectionCount}회</span></div>
+        <div class="row"><span class="k">피한 조건</span><span>${uniqueEx.length ? uniqueEx.join(', ') : '특별히 없음'}</span></div>
+        <div class="row"><span class="k">가격대</span><span>${priceStr(m)}</span></div>
+        <div class="row"><span class="k">예상 배달</span><span>약 ${m.time}분</span></div>
+      </div>
+      <div class="btn-group">
+        <button class="btn-primary" onclick="goOrder()">${m.name} 바로 주문하기</button>
+        <button class="btn-secondary" onclick="startSession()">다시 추천받기</button>
+      </div>
+    </div>
+  `;
+}
+
+// depth 최소화: 매장 리스트 대신, 확정 메뉴를 파는 매장의 실제 음식 바로 노출
+function screenOrder(){
+  const s = state.session;
+  const m = s.confirmedMenu;
+  const store = s.order.store;
+  const dishes = dishesFor(m);
+  const sel = s.order.selected;
+  const total = dishes.filter(d=>sel[d.id]).reduce((a,d)=>a+d.price,0) + store.fee;
+  const anySel = dishes.some(d=>sel[d.id]);
+  return `
+    <div class="topbar">
+      <button class="icon-btn" onclick="backToConfirm()">←</button>
+      <div class="title">${m.name} 바로 주문</div>
+    </div>
+    <div class="content" style="padding-bottom:120px;">
+      <div class="picked-store">
+        <div class="ps-thumb" style="background:linear-gradient(135deg, ${m.grad});">${m.emoji}</div>
+        <div>
+          <div class="ps-name">${store.name}</div>
+          <div class="ps-meta">
+            <span>★ ${store.rating}</span><span>· 리뷰 ${store.reviews.toLocaleString()}</span>
+            <span>· 🛵 ${store.time}분</span>
+            <span>· 배달비 ${store.fee===0?'무료':store.fee.toLocaleString()+'원'}</span>
+          </div>
+        </div>
+      </div>
+      <div class="picked-note">🤖 AI가 평점·배달시간을 보고 골라준 매장이에요. 매장을 따로 고를 필요 없이 바로 담아서 주문하세요.</div>
+
+      ${dishes.map(d=>`
+        <div class="dish-card ${sel[d.id]?'added':''}" onclick="toggleDish('${d.id}')">
+          <div class="dc-thumb" style="background:linear-gradient(135deg, ${m.grad});">${d.emoji}</div>
+          <div>
+            <div class="dc-name">${d.name} ${d.tag?`<span class="mini-tag">${d.tag}</span>`:''}</div>
+            <div class="dc-price">${d.price.toLocaleString()}원</div>
+          </div>
+          <button class="dc-add">${sel[d.id]?'✓':'+'}</button>
+        </div>
+      `).join('')}
+    </div>
+    <div class="order-bar">
+      <button class="btn-primary" onclick="placeOrder()" ${anySel?'':'disabled style="opacity:.5;"'}>
+        ${anySel ? total.toLocaleString()+'원 주문하기' : '메뉴를 담아주세요'}
+      </button>
+    </div>
+  `;
+}
+
+function screenOrderComplete(){
+  const s = state.session;
+  const m = s.confirmedMenu;
+  const info = stageInfo(state.profile.affinityTotal);
+  return `
+    <div class="topbar">
+      <button class="icon-btn" style="visibility:hidden;">✕</button>
+      <div class="title">주문 완료</div>
+      <div style="width:34px;"></div>
+    </div>
+    <div class="content">
+      <div class="complete-hero">
+        <div class="ch-emoji">🎉</div>
+        <div class="entry-title" style="font-size:23px; margin-top:10px;">${m.name} 주문 완료!</div>
+        <div class="entry-sub" style="margin-top:8px;">맛있게 먹어. 내일 어땠는지 물어볼게 :)</div>
+        <div class="affinity-gain">💗 호감도 +${AFFINITY_ORDER}</div>
+      </div>
+      <div class="affinity-hud" style="margin:22px 0 0;" onclick="openReport()">
+        <div class="affinity-top">
+          <div class="affinity-stage"><span class="em">${info.stage.emoji}</span>
+            <div><div class="nm">${info.stage.name}</div><div class="sub">함께 ${state.profile.daysTogether}일째</div></div>
+          </div>
+          <span class="affinity-days">호감도 ${state.profile.affinityTotal}</span>
+        </div>
+        <div class="affinity-barwrap"><div class="affinity-bar" style="width:${info.pct}%;"></div></div>
+        <div class="affinity-meta"><span>${info.stage.blurb}</span><span>${info.anniv?'다음 기념일 🎉까지 '+info.toNext:'다음 단계까지 '+info.toNext}</span></div>
+      </div>
+      <div class="btn-group" style="margin-top:26px;">
+        <button class="btn-primary" onclick="backToEntry()">확인</button>
+      </div>
+      <div class="footer-note">실제 결제는 데모 범위 밖이에요. 주문 다음 날 리뷰 대화가 열립니다.</div>
+    </div>
+  `;
+}
+
+function screenReviewChat(){
+  const s = state.session;
+  const pr = state.profile.pendingReview;
+  const picked = s.reviewPick!=null;
+  return `
+    <div class="topbar">
+      <button class="icon-btn" onclick="backToEntry()">✕</button>
+      <div class="title">어제 그거 어땠어?</div>
+      ${affinityChipHTML()}
+    </div>
+    <div class="content">
+      <div class="bubble-wrap">
+        <div class="avatar">🤖</div>
+        <div class="bubble">어제 시킨 <b>${pr.name}</b> ${pr.emoji} 어땠어? 입맛에 맞았으면 좋겠는데.<br>한 줄만 말해주면 리뷰는 내가 정리해줄게.</div>
+      </div>
+      <div class="reject-label">어땠는지 골라줘</div>
+      <div class="pill-row">
+        ${REVIEW_REACTIONS.map((r,i)=>`<div class="pill ${s.reviewPick===i?'':''}" style="${s.reviewPick===i?'background:var(--bg-soft);border-color:var(--primary);':''}" onclick="pickReviewReaction(${i})">${r.label}</div>`).join('')}
+      </div>
+
+      ${picked ? `
+        <div class="review-draft-label">✍️ AI가 정리한 리뷰 초안 (수정 가능)</div>
+        <div class="star-row">
+          ${[1,2,3,4,5].map(n=>`<span class="star ${n<=s.reviewStars?'on':''}">★</span>`).join('')}
+        </div>
+        <textarea id="reviewText" class="review-textarea">${s.reviewDraft}</textarea>
+        <div class="bubble-wrap" style="margin-top:14px;">
+          <div class="avatar">🤖</div>
+          <div class="bubble">고마워, 이렇게 정리해봤어. 이대로 등록하면 다음엔 더 잘 맞춰줄게.</div>
+        </div>
+        <div class="btn-group">
+          <button class="btn-primary" onclick="submitReview()">이 리뷰로 등록하기 (호감도 +${AFFINITY_REVIEW})</button>
+        </div>
+      ` : ''}
+    </div>
+  `;
+}
+
+function screenReviewDone(){
+  const info = stageInfo(state.profile.affinityTotal);
+  const learned = topTags(state.profile.taste.exclude,1).map(t=>TAG_LABEL[t]).filter(Boolean)
+    .concat(topTags(state.profile.taste.prefer,1).map(t=>TAG_LABEL[t]).filter(Boolean));
+  return `
+    <div class="topbar">
+      <button class="icon-btn" style="visibility:hidden;">✕</button>
+      <div class="title">리뷰 등록 완료</div>
+      <div style="width:34px;"></div>
+    </div>
+    <div class="content">
+      <div class="complete-hero">
+        <div class="ch-emoji">💗</div>
+        <div class="entry-title" style="font-size:22px; margin-top:10px;">리뷰 고마워!</div>
+        <div class="entry-sub" style="margin-top:8px;">${learned.length?`이제 <b>${learned[0]}</b> 취향까지 기억해뒀어.`:'네 취향을 조금 더 알게 됐어.'}</div>
+        <div class="affinity-gain">💗 호감도 +${AFFINITY_REVIEW}</div>
+      </div>
+      <div class="affinity-hud" style="margin:22px 0 0;" onclick="openReport()">
+        <div class="affinity-top">
+          <div class="affinity-stage"><span class="em">${info.stage.emoji}</span>
+            <div><div class="nm">${info.stage.name}</div><div class="sub">${info.stage.blurb}</div></div>
+          </div>
+          <span class="affinity-days">호감도 ${state.profile.affinityTotal}</span>
+        </div>
+        <div class="affinity-barwrap"><div class="affinity-bar" style="width:${info.pct}%;"></div></div>
+        <div class="affinity-meta"><span>함께 ${state.profile.daysTogether}일째</span><span>${info.anniv?'다음 기념일 🎉까지 '+info.toNext:'다음 단계까지 '+info.toNext}</span></div>
+      </div>
+      <div class="btn-group" style="margin-top:26px;">
+        <button class="btn-primary" onclick="backToEntry()">홈으로</button>
+        <button class="btn-secondary" onclick="startSession()">바로 또 추천받기</button>
+      </div>
+    </div>
+  `;
+}
+
+function screenReport(){
+  const p = state.profile;
+  const info = stageInfo(p.affinityTotal);
+  const ex = topTags(p.taste.exclude,3).map(t=>TAG_LABEL[t]).filter(Boolean);
+  const prf = topTags(p.taste.prefer,3).map(t=>TAG_LABEL[t]).filter(Boolean);
+  return `
+    <div class="topbar">
+      <button class="icon-btn" onclick="backFromReport()">←</button>
+      <div class="title">우리 관계 리포트</div>
+    </div>
+    <div class="content">
+      <div class="report-stage">
+        <div class="rs-emoji">${info.stage.emoji}</div>
+        <div class="rs-name">${info.stage.name}</div>
+        <div class="rs-days">${p.daysTogether>0?`함께한 지 ${p.daysTogether}일 · 호감도 ${p.affinityTotal}`:'오늘 처음 만났어요'}</div>
+      </div>
+      <div class="affinity-barwrap" style="margin:14px 2px 0;"><div class="affinity-bar" style="width:${info.pct}%;"></div></div>
+      <div class="affinity-meta" style="margin:6px 2px 0;">
+        <span>${info.stage.blurb}</span>
+        <span>${info.anniv?'다음 기념일 🎉까지 '+info.toNext:'다음 단계까지 '+info.toNext}</span>
+      </div>
+
+      <div class="report-grid">
+        <div class="report-stat"><div class="v">${p.orderCount}</div><div class="l">함께 주문</div></div>
+        <div class="report-stat"><div class="v">${p.reviewCount}</div><div class="l">남긴 리뷰</div></div>
+      </div>
+
+      <div class="report-section-title">AI가 알게 된 내 취향</div>
+      <div class="summary-box">
+        ${ex.length?`<b>피하는 편</b> — ${ex.join(', ')}<br>`:''}
+        ${prf.length?`<b>선호하는 편</b> — ${prf.join(', ')}`:''}
+        ${(!ex.length&&!prf.length)?'아직 취향을 알아가는 중이에요. 주문하고 리뷰를 남기면 기억할게요.':''}
+      </div>
+
+      <div class="report-section-title">받은 혜택</div>
+      ${p.coupons.length ? p.coupons.map(c=>`
+        <div class="coupon-card"><span class="cc-emoji">${c.emoji}</span><div><div class="cc-name">${c.name}</div><div class="cc-sub">${c.sub}</div></div></div>
+      `).join('') : `<div class="summary-box" style="background:#FAFAFA; color:var(--gray-text);">아직 받은 혜택이 없어요. 관계 단계가 오를 때마다 할인 쿠폰이 도착해요.</div>`}
+
+      <div class="report-section-title">단계별 혜택</div>
+      <div class="pill-row">
+        ${STAGES.slice(1).map((st,i)=>{
+          const names = ['🎟️ 2,000원 할인','🛵 배달비 무료','💝 5,000원 할인 + 원샷 적중'];
+          const achieved = p.affinityTotal >= st.min;
+          return `<div class="pill" style="${achieved?'border-color:var(--primary); color:var(--primary-dark);':'opacity:.55;'}">${st.emoji} ${st.name} — ${names[i]}${achieved?' ✓':''}</div>`;
+        }).join('')}
+        <div class="pill" style="${annivCountAt(p.affinityTotal)>0?'border-color:var(--primary); color:var(--primary-dark);':'opacity:.55;'}">🎉 기념일 — 매 +100마다 3,000원 (반복)${annivCountAt(p.affinityTotal)>0?' ✓ ×'+annivCountAt(p.affinityTotal):''}</div>
+      </div>
+
+      <div class="btn-group"><button class="btn-primary" onclick="backFromReport()">닫기</button></div>
+    </div>
+  `;
+}
+
+function screenException(){
+  return `
+    <div class="topbar">
+      <button class="icon-btn" onclick="backToEntry()">✕</button>
+      <div class="title">잠깐, 조건을 다시 잡아볼까요</div>
+    </div>
+    <div class="content">
+      <div class="exception-icon">🙃</div>
+      <div class="bubble-wrap" style="margin-top:14px;">
+        <div class="avatar">🤖</div>
+        <div class="bubble">${ment('exception',{})}</div>
+      </div>
+      <div class="exception-options">
+        <div class="opt" onclick="applyExceptionOption('quick')"><span>빠른 배달 메뉴만 보기</span><span>›</span></div>
+        <div class="opt" onclick="applyExceptionOption('discount')"><span>할인 메뉴만 보기</span><span>›</span></div>
+        <div class="opt" onclick="applyExceptionOption('random')"><span>완전 랜덤 추천 받기</span><span>›</span></div>
+        <div class="opt" onclick="applyExceptionOption('restart')"><span>처음부터 다시 추천받기</span><span>›</span></div>
+      </div>
+      <div class="footer-note">5회 이상 연속 거절 시 노출되는 화면이에요</div>
+    </div>
+  `;
+}
+
+init();
+</script>
+</body>
+</html>
